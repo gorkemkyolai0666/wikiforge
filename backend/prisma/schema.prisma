@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  editor
+  analyst
+  viewer
+}
+
+enum PlanTier {
+  free
+  pro
+  business
+}
+
+enum PageStatus {
+  draft
+  published
+  archived
+}
+
+enum BlockType {
+  heading1
+  heading2
+  heading3
+  paragraph
+  bullet
+  numbered
+  quote
+  code
+  callout
+  divider
+  toggle
+}
+
+enum SessionStatus {
+  partial
+  completed
+}
+
+enum DecisionStatus {
+  proposed
+  in_review
+  approved
+  rejected
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum FunnelStage {
+  viewed
+  scroll_25
+  scroll_50
+  scroll_75
+  scroll_100
+  engaged
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      UserRole @default(editor)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teamMemberships TeamMember[]
+  createdPages    Page[]       @relation("PageCreator")
+  auditLogs       AuditLog[]
+}
+
+model Organization {
+  id                   String   @id @default(uuid())
+  name                 String
+  slug                 String   @unique
+  address              String   @default("")
+  phone                String   @default("")
+  email                String   @default("")
+  planTier             PlanTier @default(pro)
+  maxPages             Int      @default(25)
+  monthlySessionLimit  Int      @default(5000)
+  sessionCredits       Int      @default(500)
+  sessionsThisMonth    Int      @default(0)
+  brandingRemoved      Boolean  @default(true)
+  analyticsEnabled     Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  pages       Page[]
+  decisions   Decision[]
+  teamMembers TeamMember[]
+  auditLogs   AuditLog[]
+}
+
+model TeamMember {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           UserRole     @default(editor)
+  joinedAt       DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  approvalSteps ApprovalStep[]
+
+  @@unique([organizationId, userId])
+}
+
+model Page {
+  id               String     @id @default(uuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdById      String?
+  createdBy        User?      @relation("PageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  parentPageId     String?
+  parentPage       Page?      @relation("PageHierarchy", fields: [parentPageId], references: [id], onDelete: SetNull)
+  childPages       Page[]     @relation("PageHierarchy")
+  title            String
+  description      String     @default("")
+  slug             String     @unique
+  status           PageStatus @default(draft)
+  icon             String     @default("📄")
+  themeColor       String     @default("#5B21B6")
+  excerpt          String     @default("")
+  kvkkRequired     Boolean    @default(false)
+  kvkkConsentText  String     @default("Kişisel verilerimin KVKK kapsamında işlenmesine onay veriyorum.")
+  retentionDays    Int        @default(365)
+  viewCount        Int        @default(0)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  blocks        Block[]
+  sessions      PageSession[]
+  decisions     Decision[]
+  funnelEvents  FunnelEvent[]
+}
+
+model Block {
+  id          String    @id @default(uuid())
+  pageId      String
+  page        Page      @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  type        BlockType @default(paragraph)
+  content     String    @default("")
+  position    Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  engagements BlockEngagement[]
+}
+
+model PageSession {
+  id                String        @id @default(uuid())
+  pageId            String
+  page              Page          @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  status            SessionStatus @default(completed)
+  readerEmail       String        @default("")
+  anonymized        Boolean       @default(false)
+  kvkkConsent       Boolean       @default(false)
+  scrollDepthPercent Int          @default(0)
+  timeOnPageSec     Int?
+  source            String        @default("web")
+  metadata          String        @default("{}")
+  createdAt         DateTime      @default(now())
+  completedAt       DateTime?
+
+  engagements BlockEngagement[]
+}
+
+model BlockEngagement {
+  id          String      @id @default(uuid())
+  sessionId   String
+  session     PageSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  blockId     String
+  block       Block       @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  dwellTimeMs Int         @default(0)
+  createdAt   DateTime    @default(now())
+}
+
+model Decision {
+  id             String         @id @default(uuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pageId         String?
+  page           Page?          @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  title          String
+  description    String         @default("")
+  status         DecisionStatus @default(proposed)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  approvalSteps ApprovalStep[]
+}
+
+model ApprovalStep {
+  id           String         @id @default(uuid())
+  decisionId   String
+  decision     Decision       @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+  teamMemberId String
+  teamMember   TeamMember     @relation(fields: [teamMemberId], references: [id], onDelete: Cascade)
+  stepOrder    Int            @default(0)
+  status       ApprovalStatus @default(pending)
+  comment      String         @default("")
+  decidedAt    DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([decisionId, teamMemberId])
+}
+
+model FunnelEvent {
+  id        String      @id @default(uuid())
+  pageId    String
+  page      Page        @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  sessionId String      @default("")
+  stage     FunnelStage @default(viewed)
+  createdAt DateTime    @default(now())
+}
+
+model AuditLog {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action         String
+  entityType     String
+  entityId       String
+  metadata       String       @default("{}")
+  createdAt      DateTime     @default(now())
+}
